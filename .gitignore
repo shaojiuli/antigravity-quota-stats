@@ -1,0 +1,8 @@
+node_modules/
+*.log
+*.tmp
+quota_history.json
+resetgemini_cache.json
+server_info.json
+.DS_Store
+Thumbs.db

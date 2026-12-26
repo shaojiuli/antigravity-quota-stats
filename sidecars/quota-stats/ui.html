@@ -1,0 +1,1762 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>额度用量统计 · Antigravity Quota Stats</title>
+  <script src="/preload.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--background, #0f1117);
+      color: var(--foreground, #e5e7eb);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+    .app-shell {
+      padding: 10px 12px 16px;
+      max-width: 980px;
+      margin: 0 auto;
+    }
+    .app-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      padding: 2px 2px 6px;
+      border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+    }
+    .app-brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--foreground, #e5e7eb);
+      letter-spacing: -0.01em;
+    }
+    .app-brand-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 6px rgba(16, 185, 129, 0.5);
+    }
+    .app-refresh-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border, rgba(148, 163, 184, 0.28));
+      background: transparent;
+      color: var(--muted-foreground, #94a3b8);
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .app-refresh-btn:hover {
+      background: rgba(148, 163, 184, 0.12);
+      color: var(--foreground, #e5e7eb);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.32); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.55); }
+    :root, :root[data-qs-theme="dark"] {
+      --qs-green: #34d399;
+      --qs-purple: #c084fc;
+      --qs-indigo: #818cf8;
+      --qs-amber: #fbbf24;
+      --qs-active-bg: rgba(255, 255, 255, 0.12);
+      --qs-active-border: rgba(255, 255, 255, 0.14);
+      --qs-active-fg: #a5b4fc;
+      --qs-seg-bg: rgba(255, 255, 255, 0.05);
+      --qs-tick-color: #064e3b;
+      --qs-pop-bg: #1f242d;
+      --qs-pop-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+      --qs-select-border: rgba(255, 255, 255, 0.14);
+      --qs-info-bg: rgba(255, 255, 255, 0.035);
+      --qs-info-border: rgba(255, 255, 255, 0.09);
+      --qs-used-bar: #a78bfa;
+    }
+    :root[data-qs-theme="light"] {
+      --qs-green: #059669;
+      --qs-purple: #7c3aed;
+      --qs-indigo: #4f46e5;
+      --qs-amber: #d97706;
+      --qs-active-bg: #ffffff;
+      --qs-active-border: rgba(15, 23, 42, 0.08);
+      --qs-active-fg: #4f46e5;
+      --qs-seg-bg: rgba(148, 163, 184, 0.13);
+      --qs-tick-color: #065f46;
+      --qs-pop-bg: #ffffff;
+      --qs-pop-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+      --qs-select-border: rgba(15, 23, 42, 0.12);
+      --qs-info-bg: #f8fafc;
+      --qs-info-border: #e2e8f0;
+      --qs-used-bar: #a78bfa;
+    }
+    .qs-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding-bottom: 10px;
+    }
+    .qs-card {
+      background: var(--card, rgba(255, 255, 255, 0.04));
+      border: 1px solid var(--border, rgba(148, 163, 184, 0.22));
+      border-radius: 12px;
+      padding: 9px 12px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    .qs-card.is-collapsed {
+      padding: 6px 10px;
+      border-radius: 9px;
+    }
+    .qs-card.is-collapsed .qs-date-range-label {
+      font-size: 11.5px;
+    }
+    .qs-card.is-collapsed .qs-select {
+      padding: 2px 22px 2px 8px;
+      font-size: 11px;
+    }
+    .qs-card.is-collapsed .qs-collapse-btn {
+      width: 22px;
+      height: 22px;
+    }
+    .qs-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .qs-seg {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--qs-seg-bg);
+      width: 100%;
+      box-sizing: border-box;
+      overflow-x: auto;
+    }
+    .qs-seg-btn {
+      flex: 1 0 auto;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted-foreground, #94a3b8);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 4px 6px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      text-align: center;
+      transition: all 0.14s ease;
+    }
+    .qs-seg-btn.is-active {
+      background: var(--qs-active-bg);
+      border-color: var(--qs-active-border);
+      color: var(--qs-active-fg);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+    }
+    .qs-custom-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+    .qs-date-input {
+      flex: 1 1 130px;
+      min-width: 0;
+      border: 1px solid var(--border, rgba(148, 163, 184, 0.28));
+      background: rgba(148, 163, 184, 0.10);
+      color: var(--foreground, #1f2937);
+      font-size: 11px;
+      font-family: inherit;
+      padding: 4px 8px;
+      border-radius: 8px;
+      outline: none;
+    }
+    .qs-date-sep {
+      font-size: 11px;
+      color: var(--muted-foreground, #64748b);
+    }
+    .qs-date-range-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--foreground, #1f2937);
+      white-space: nowrap;
+    }
+    .qs-controls-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .qs-select {
+      appearance: none;
+      -webkit-appearance: none;
+      border: 1px solid var(--qs-select-border);
+      background: var(--card, rgba(255, 255, 255, 0.06));
+      color: var(--foreground, #1f2937);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 4px 22px 4px 9px;
+      border-radius: 7px;
+      cursor: pointer;
+      outline: none;
+      background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+      background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%;
+      background-size: 4px 4px, 4px 4px;
+      background-repeat: no-repeat;
+    }
+    .qs-select option {
+      background: var(--card, #18181b);
+      color: var(--foreground, #ededed);
+    }
+    .qs-kpis {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .qs-kpi-label {
+      font-size: 11px;
+      color: var(--muted-foreground, #64748b);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-bottom: 3px;
+    }
+    .qs-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .qs-kpi-val {
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      color: var(--foreground, #111827);
+    }
+    .qs-kpi-val.is-green { color: #10b981; }
+    .qs-kpi-val.is-purple { color: #7c3aed; }
+    .qs-kpi-val.is-blue { color: #6366f1; }
+    .qs-kpi-val.is-amber { color: #f59e0b; }
+    .qs-kpi-val.is-red { color: #ef4444; }
+    .qs-kpi-sub {
+      font-size: 10.5px;
+      color: var(--muted-foreground, #64748b);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .qs-bars-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 9px;
+    }
+    .qs-bar-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .qs-bar-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      line-height: 1.25;
+    }
+    .qs-bar-label {
+      font-weight: 600;
+      color: var(--foreground, #111827);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .qs-bar-val {
+      font-weight: 600;
+      color: var(--foreground, #111827);
+      font-size: 11.5px;
+    }
+    .qs-bar-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.22);
+      overflow: hidden;
+    }
+    .qs-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: #10b981;
+      transition: width 0.25s ease;
+    }
+    .qs-reset-eta-line {
+      font-size: 11px;
+      color: var(--muted-foreground, #64748b);
+      margin: -2px 0 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .qs-collapse-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 6px;
+      border: 1px solid var(--qs-select-border);
+      background: var(--qs-select-bg);
+      color: var(--muted-foreground, #64748b);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.14s, color 0.14s, transform 0.16s ease;
+    }
+    .qs-collapse-btn:hover {
+      background: var(--qs-seg-bg);
+      color: var(--foreground, #1e293b);
+    }
+    .qs-collapse-btn svg {
+      transition: transform 0.16s ease;
+    }
+    .qs-collapse-btn.is-collapsed svg {
+      transform: rotate(180deg);
+    }
+    .qs-bd-upcoming-reset {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      font-size: 11px;
+      line-height: 1.3;
+      background: var(--qs-info-bg);
+      border: 1px solid var(--qs-info-border);
+      color: var(--foreground, #1e293b);
+    }
+    .qs-bd-upcoming-reset.is-warn {
+      background: rgba(245, 158, 11, 0.07);
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+    .qs-bd-upcoming-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      row-gap: 4px;
+      column-gap: 8px;
+      flex-wrap: wrap;
+    }
+    .qs-bd-reset-title {
+      color: var(--muted-foreground, #64748b);
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .qs-bd-reset-title strong {
+      color: var(--foreground, #111827);
+      font-weight: 700;
+    }
+    .qs-bd-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      background: rgba(16, 185, 129, 0.12);
+      color: var(--qs-green);
+    }
+    .qs-bd-status-pill.is-warn {
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--qs-amber);
+    }
+    .qs-bd-metrics-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      padding-top: 5px;
+      border-top: 1px dashed rgba(148, 163, 184, 0.25);
+      row-gap: 3px;
+      column-gap: 8px;
+    }
+    .qs-bd-metric {
+      display: inline-flex;
+      flex-direction: row;
+      align-items: baseline;
+      gap: 4px;
+      min-width: 0;
+      white-space: nowrap;
+    }
+    .qs-bd-metric + .qs-bd-metric {
+      padding-left: 8px;
+      border-left: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .qs-bd-metric-lbl {
+      font-size: 10.5px;
+      color: var(--muted-foreground, #64748b);
+      white-space: nowrap;
+    }
+    .qs-bd-metric-val {
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--foreground, #1e293b);
+      white-space: nowrap;
+    }
+    .qs-bd-metric-val.is-purple { color: var(--qs-purple); }
+    .qs-bd-metric-val.is-green { color: var(--qs-green); }
+    .qs-bd-metric-val.is-warn { color: var(--qs-amber); }
+    .qs-chart-head.is-collapsible {
+      cursor: pointer;
+      user-select: none;
+    }
+    .qs-chart-chevron {
+      display: inline-block;
+      font-size: 11px;
+      color: var(--muted-foreground, #64748b);
+      margin-right: 4px;
+      transition: transform 0.15s ease;
+    }
+    .qs-chart-chevron.is-collapsed {
+      transform: rotate(-90deg);
+    }
+    .qs-summary-line {
+      font-size: 11.5px;
+      color: var(--muted-foreground, #64748b);
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+    }
+    .qs-summary-line strong {
+      color: var(--qs-purple);
+      font-weight: 700;
+    }
+    .qs-summary-line .is-5h {
+      color: var(--qs-indigo);
+      font-weight: 700;
+    }
+    .qs-bd-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .qs-bd-unit-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 7px;
+      background: var(--qs-seg-bg);
+    }
+    .qs-bd-unit-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted-foreground, #94a3b8);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .qs-bd-unit-btn.is-active {
+      background: var(--qs-active-bg);
+      border-color: var(--qs-active-border);
+      color: var(--qs-active-fg);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+    }
+    .qs-bd-scroll {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .qs-bd-linked-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .qs-bd-linked-sub {
+      margin-left: 0;
+      padding-left: 0;
+      border-left: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .qs-bd-row.has-inline-reset .qs-bd-row-top {
+      position: relative;
+      padding-left: 10px;
+      gap: 8px;
+    }
+    .qs-bd-row.has-inline-reset .qs-bd-row-top::before {
+      content: "";
+      position: absolute;
+      left: 3px;
+      top: -2px;
+      bottom: -1px;
+      width: 2px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.55);
+      pointer-events: none;
+    }
+    .qs-bd-row.has-inline-reset.is-sudden .qs-bd-row-top::before {
+      background: rgba(245, 158, 11, 0.65);
+    }
+    .qs-bd-reset-inline {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 4px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1.45;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      background: rgba(16, 185, 129, 0.13);
+      color: var(--qs-green);
+      text-decoration: none;
+    }
+    .qs-bd-reset-inline.is-sudden {
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--qs-amber);
+    }
+    .qs-bd-row {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .qs-bd-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+    }
+    .qs-bd-date {
+      font-weight: 600;
+      color: var(--foreground, #111827);
+      white-space: nowrap;
+    }
+    .qs-bd-col-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 0 3px;
+      border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--muted-foreground, #64748b);
+      opacity: 0.85;
+    }
+    .qs-bd-col-head,
+    .qs-bd-nums {
+      display: grid;
+      grid-template-columns: 38px 40px 44px;
+      column-gap: 5px;
+      text-align: left;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .qs-bd-col-head > span {
+      cursor: help;
+    }
+    .qs-bd-nums {
+      font-size: 11px;
+      color: var(--muted-foreground, #64748b);
+    }
+    .qs-bd-nums .v-rem { color: var(--foreground, #1e293b); font-weight: 600; }
+    .qs-bd-nums .v-used { color: var(--qs-purple); font-weight: 600; }
+    .qs-bd-nums .v-5h { color: var(--muted-foreground, #64748b); font-weight: 500; }
+    .qs-bd-track {
+      position: relative;
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.18);
+      overflow: hidden;
+      display: flex;
+      align-items: stretch;
+    }
+    .qs-bd-pace-grid {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      display: grid;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .qs-bd-pace-cell {
+      border-right: 1px solid var(--qs-tick-color);
+      box-sizing: border-box;
+    }
+    .qs-bd-pace-cell:last-child {
+      border-right: none;
+    }
+    .qs-bd-seg-rem {
+      height: 100%;
+      background: #10b981;
+      transition: width 0.2s ease;
+    }
+    .qs-bd-seg-used {
+      height: 100%;
+      background: var(--qs-used-bar);
+      transition: width 0.2s ease;
+    }
+    .qs-bd-reset {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.4;
+      white-space: nowrap;
+      background: rgba(16, 185, 129, 0.11);
+      color: var(--qs-green);
+    }
+    .qs-bd-reset.is-sudden {
+      background: rgba(245, 158, 11, 0.14);
+      color: var(--qs-amber);
+    }
+    .qs-bd-reset-sub {
+      font-size: 10.5px;
+      font-weight: 500;
+      opacity: 0.92;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .qs-bd-more-btn {
+      width: 100%;
+      margin-top: 2px;
+      padding: 5px 0;
+      border: 1px dashed var(--border, rgba(148, 163, 184, 0.35));
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted-foreground, #64748b);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .qs-bd-more-btn:hover {
+      background: rgba(148, 163, 184, 0.10);
+      color: var(--foreground, #111827);
+    }
+    .qs-chart-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .qs-chart-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--foreground, #111827);
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .qs-chart-sub {
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--muted-foreground, #64748b);
+    }
+    .qs-legend {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--muted-foreground, #64748b);
+    }
+    .qs-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .qs-chart-box {
+      position: relative;
+      width: 100%;
+      user-select: none;
+    }
+    .qs-hover-pill {
+      position: absolute;
+      top: 2px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      background: var(--qs-pop-bg);
+      color: var(--qs-green);
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      box-shadow: var(--qs-pop-shadow);
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 4;
+    }
+    .qs-chart-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      overflow: visible;
+    }
+    .qs-chart-divider {
+      margin: 8px 0 6px;
+      border-top: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+    }
+    .qs-reset-hover-pop {
+      position: absolute;
+      bottom: 2px;
+      transform: translateX(-50%);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 4;
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      background: var(--qs-pop-bg);
+      color: var(--qs-green);
+      box-shadow: var(--qs-pop-shadow);
+    }
+    .qs-reset-hover-pop.is-sudden {
+      border-color: rgba(251, 191, 36, 0.55);
+      color: var(--qs-amber);
+    }
+    .qs-reset-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      background: rgba(16, 185, 129, 0.10);
+      color: #059669;
+    }
+    .qs-reset-badge.is-sudden {
+      border-color: rgba(245, 158, 11, 0.50);
+      background: rgba(245, 158, 11, 0.14);
+      color: #d97706;
+    }
+    .qs-pool-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 0;
+      border-top: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+    }
+    .qs-pool-row:first-child {
+      border-top: none;
+      padding-top: 0;
+    }
+    .qs-pool-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .qs-pool-bucket {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted-foreground, #64748b);
+    }
+    .qs-empty {
+      text-align: center;
+      padding: 28px 12px;
+      font-size: 12px;
+      color: var(--muted-foreground, #64748b);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="app-topbar">
+      <div class="app-brand">
+        <span class="app-brand-dot"></span>
+        <span>✦ 额度用量统计</span>
+      </div>
+      <button type="button" class="app-refresh-btn" id="btn-refresh" data-action="qs-force-refresh" title="强制从 Antigravity 刷新最新额度">
+        <span>↻ 刷新</span>
+      </button>
+    </div>
+    <div id="quota-tab-container"></div>
+  </div>
+  <script>
+    (function () {
+      const boot = window.__SIDECAR_BOOT__ || {};
+      const token = String(boot.token || "");
+
+      function apiFetch(url, opts) {
+        const nextOpts = Object.assign({}, opts || {});
+        const headers = Object.assign({}, nextOpts.headers || {});
+        if (token) headers["X-Sidecar-Token"] = token;
+        nextOpts.headers = headers;
+        return fetch(url, nextOpts);
+      }
+
+      function escapeHtml(str) {
+        if (!str) return "";
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function formatQuotaPct(val) {
+        const n = Number(val);
+        if (!Number.isFinite(n)) return "--";
+        return (Math.round(Math.max(0, Math.min(100, n)) * 10) / 10) + "%";
+      }
+
+      function syncQuotaThemeAttr() {
+        try {
+          const cs = getComputedStyle(document.body);
+          const bg = (cs.backgroundColor || "").trim();
+          const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(bg);
+          if (m) {
+            const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
+            document.documentElement.setAttribute("data-qs-theme", lum >= 140 ? "light" : "dark");
+            return;
+          }
+        } catch {}
+        const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+        document.documentElement.setAttribute("data-qs-theme", prefersLight ? "light" : "dark");
+      }
+      syncQuotaThemeAttr();
+      if (window.matchMedia) {
+        try {
+          window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", syncQuotaThemeAttr);
+        } catch {}
+      }
+      try {
+        new MutationObserver(() => setTimeout(syncQuotaThemeAttr, 30))
+          .observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
+      } catch {}
+
+      const state = {
+        mainTab: "quota",
+        quotaStatsRange: (function () {
+          try {
+            const v = localStorage.getItem("aqs_range");
+            return ["cycle", "24h", "7d", "14d", "30d", "all", "custom"].includes(v) ? v : "7d";
+          } catch { return "7d"; }
+        })(),
+        quotaStatsCustomStart: (function () { try { return Number(localStorage.getItem("aqs_cstart")) || (Date.now() - 24 * 3600 * 1000); } catch { return Date.now() - 24 * 3600 * 1000; } })(),
+        quotaStatsCustomEnd: (function () { try { return Number(localStorage.getItem("aqs_cend")) || Date.now(); } catch { return Date.now(); } })(),
+        quotaStatsMetric: (function () { try { const v = localStorage.getItem("aqs_metric"); return (v === "week" || v === "5h") ? v : "both"; } catch { return "both"; } })(),
+        quotaStatsPool: (function () { try { return localStorage.getItem("aqs_pool") || "gemini"; } catch { return "gemini"; } })(),
+        quotaStatsBreakdownUnit: (function () { try { return localStorage.getItem("aqs_bd_unit") === "week" ? "week" : "day"; } catch { return "day"; } })(),
+        quotaStatsBreakdownLimit: 14,
+        quotaStatsBreakdownWeekLimit: 9,
+        quotaStatsTopCollapsed: (function () { try { return localStorage.getItem("aqs_top_collapsed") === "1"; } catch { return false; } })(),
+        quotaStatsChartCollapsed: (function () { try { return localStorage.getItem("aqs_chart_collapsed") === "1"; } catch { return false; } })(),
+        quotaStatsData: null,
+        quotaStatsLoading: false
+      };
+
+      function fmtDurationShort(ms) {
+        if (!ms || ms <= 0) return '';
+        const mins = Math.round(ms / 60000);
+        const days = Math.floor(mins / 1440);
+        const hours = Math.floor((mins % 1440) / 60);
+        const remMin = mins % 60;
+        if (days > 0) return days + '天' + hours + '小时';
+        if (hours > 0) return hours + '小时' + remMin + '分';
+        return remMin + '分钟';
+      }
+
+      function fmtAxisDate(ts, range) {
+        const d = new Date(ts);
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mi = String(d.getMinutes()).padStart(2, '0');
+        if (range === 'today') return hh + ':' + mi;
+        return mm + '/' + dd;
+      }
+
+      function fmtFullDateTime(ts) {
+        const d = new Date(ts);
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mi = String(d.getMinutes()).padStart(2, '0');
+        return mm + '/' + dd + ' ' + hh + ':' + mi;
+      }
+
+      async function fetchQuotaStats(forceRefresh = false) {
+        if (state.quotaStatsLoading) return;
+        state.quotaStatsLoading = true;
+        renderQuotaStatsTab();
+        try {
+          const qs = new URLSearchParams({
+            range: state.quotaStatsRange || '7d',
+            pool: state.quotaStatsPool || 'gemini'
+          });
+          if (state.quotaStatsRange === 'custom') {
+            if (state.quotaStatsCustomStart) qs.set('startMs', String(Math.round(state.quotaStatsCustomStart)));
+            if (state.quotaStatsCustomEnd) qs.set('endMs', String(Math.round(state.quotaStatsCustomEnd)));
+          }
+          if (forceRefresh) qs.set('refresh', '1');
+          const res = await apiFetch('/api/quota-history?' + qs.toString());
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.ok) {
+              state.quotaStatsData = data;
+              state.quotaStatsPool = data.pool || state.quotaStatsPool;
+            }
+          }
+        } catch {} finally {
+          state.quotaStatsLoading = false;
+          renderQuotaStatsTab();
+        }
+      }
+
+      function resolveMinBreakdownLimit(range, data, unit) {
+        if (unit === 'week') {
+          if (range === 'all') return 9999;
+          return 9; // ~2 months of weekly cycles
+        }
+        if (range === '30d') return 30;
+        if (range === 'all') return 9999;
+        if (range === 'custom' && data && data.windowEndMs > data.windowStartMs) {
+          const days = Math.ceil((data.windowEndMs - data.windowStartMs) / 86400000);
+          if (days >= 14) return days;
+        }
+        return 14;
+      }
+
+      function fmtRelativeWeekday(targetDate, nowMs) {
+        const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+        const base = new Date(nowMs || Date.now());
+        base.setHours(0, 0, 0, 0);
+        const target = new Date(targetDate.getTime());
+        target.setHours(0, 0, 0, 0);
+        const baseDow = (base.getDay() + 6) % 7;
+        const targetDow = (target.getDay() + 6) % 7;
+        const baseMon = base.getTime() - baseDow * 86400000;
+        const targetMon = target.getTime() - targetDow * 86400000;
+        const weekDiff = Math.round((targetMon - baseMon) / (7 * 86400000));
+        const wd = weekdays[target.getDay()];
+        return weekDiff === 1 ? ('下' + wd) : wd;
+      }
+
+      function fmtNextWeeklyResetFull(resetMs) {
+        if (!resetMs || resetMs <= 0) return '';
+        const d = new Date(resetMs);
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mi = String(d.getMinutes()).padStart(2, '0');
+        return mm + '/' + dd + '（' + fmtRelativeWeekday(d, Date.now()) + '）' + hh + ':' + mi;
+      }
+
+      function renderQuotaBreakdownCard(data, range, fmtDropPct) {
+        const unit = state.quotaStatsBreakdownUnit === 'week' ? 'week' : 'day';
+        const fullList = unit === 'week'
+          ? (Array.isArray(data.weeklyTimeline) ? data.weeklyTimeline : [])
+          : (Array.isArray(data.dailyTimeline) ? data.dailyTimeline : []);
+        const minLim = resolveMinBreakdownLimit(range, data, unit);
+        const curLimit = unit === 'week'
+          ? Math.max(minLim, Number(state.quotaStatsBreakdownWeekLimit) || 9)
+          : Math.max(minLim, Number(state.quotaStatsBreakdownLimit) || 14);
+        if (unit === 'week') state.quotaStatsBreakdownWeekLimit = curLimit;
+        else state.quotaStatsBreakdownLimit = curLimit;
+
+        const visible = [];
+        let dataCount = 0;
+        let totalDataItems = 0;
+        for (const it of fullList) {
+          if (it.kind !== 'reset') totalDataItems += 1;
+        }
+        for (const it of fullList) {
+          if (it.kind === 'reset') {
+            if (dataCount < curLimit) visible.push(it);
+          } else {
+            if (dataCount < curLimit) {
+              visible.push(it);
+              dataCount += 1;
+            }
+          }
+        }
+        const hasMore = dataCount < totalDataItems;
+
+        const nowMs = Date.now();
+        const todayDk = (function () {
+          const td = new Date(nowMs);
+          return td.getFullYear() + '-' + String(td.getMonth() + 1).padStart(2, '0') + '-' + String(td.getDate()).padStart(2, '0');
+        })();
+        const curInfo = data.current || {};
+        const nextRstMs = Number(curInfo.resetWeekMs) || 0;
+        const curRemW = typeof curInfo.remWeek === 'number' ? curInfo.remWeek : null;
+        const dailyList = Array.isArray(data.dailyTimeline) ? data.dailyTimeline : [];
+        const todayItem = dailyList.find((x) => x && x.kind === 'day' && x.dateKey === todayDk);
+        const todayStartRem = todayItem && typeof todayItem.startRem === 'number' ? todayItem.startRem : curRemW;
+        const todayUsed = todayItem && typeof todayItem.usedWeek === 'number' ? todayItem.usedWeek : 0;
+        const todayZero = new Date(nowMs);
+        todayZero.setHours(0, 0, 0, 0);
+        const daySlicesHrs = [];
+        let paceTotalHrs = 0;
+        let calendarDaysInclToday = 0;
+        if (nextRstMs > nowMs) {
+          const resetDayZero = new Date(nextRstMs);
+          resetDayZero.setHours(0, 0, 0, 0);
+          calendarDaysInclToday = Math.max(1, Math.round((resetDayZero.getTime() - todayZero.getTime()) / 86400000) + 1);
+          const cycleStartMs = nextRstMs - 7 * 86400000;
+          const paceStartMs = Math.min(nextRstMs, Math.max(todayZero.getTime(), cycleStartMs));
+          let cursorMs = paceStartMs;
+          while (cursorMs < nextRstMs) {
+            const nextMid = new Date(cursorMs);
+            nextMid.setHours(24, 0, 0, 0);
+            const segEndMs = Math.min(nextRstMs, nextMid.getTime());
+            const segHrs = Math.max(0.05, (segEndMs - cursorMs) / 3600000);
+            daySlicesHrs.push(segHrs);
+            paceTotalHrs += segHrs;
+            cursorMs = segEndMs;
+          }
+        }
+        const dailyPaceStep = (todayStartRem !== null && paceTotalHrs > 0)
+          ? (paceTotalHrs >= 24 ? (todayStartRem * 24) / paceTotalHrs : todayStartRem)
+          : 0;
+
+        const buildInlineResetBadge = (rst) => {
+          const isSudden = rst.type === 'sudden';
+          const isOfficial = rst.source === 'resetgemini';
+          const labelTxt = isSudden
+            ? ('⚡ 突发重置 · ' + fmtAxisDate(rst.ts, 'week'))
+            : ('↻ 正常周重置 · ' + fmtAxisDate(rst.ts, 'week'));
+          const tipTxt = (isOfficial ? ('[ResetGemini] ' + (rst.summary || rst.title || '官方全员重置') + '\n') : '') +
+            fmtFullDateTime(rst.ts) + (typeof rst.fromPct === 'number' ? (' · ' + rst.fromPct + '% → ' + (rst.toPct ?? 100) + '%') : '');
+          if (isOfficial && rst.link) {
+            return '<a class="qs-bd-reset-inline is-sudden" href="' + escapeHtml(rst.link) + '" target="_blank" rel="noopener noreferrer" title="' + escapeHtml(tipTxt) + '">' + escapeHtml(labelTxt) + '</a>';
+          }
+          return '<span class="qs-bd-reset-inline' + (isSudden ? ' is-sudden' : '') + '" title="' + escapeHtml(tipTxt) + '">' + escapeHtml(labelTxt) + '</span>';
+        };
+
+        let paceTicksRendered = false;
+        const renderSingleRow = (it, inlineReset) => {
+          if (it.kind === 'reset') {
+            const isSudden = it.type === 'sudden';
+            const isOfficial = it.source === 'resetgemini';
+            const titleTxt = isSudden
+              ? ('⚡ 突发重置 · ' + fmtAxisDate(it.ts, 'week'))
+              : ('↻ 正常周重置 · ' + fmtAxisDate(it.ts, 'week'));
+            const subTxt = (typeof it.fromPct === 'number')
+              ? (it.fromPct + '% → ' + (it.toPct ?? 100) + '%')
+              : (isOfficial ? '官方全员重置' : '额度回满');
+            const tipTxt = (isOfficial ? ('[ResetGemini] ' + (it.summary || it.title || '官方全员重置') + '\n') : '') +
+              fmtFullDateTime(it.ts) + (typeof it.fromPct === 'number' ? (' · ' + it.fromPct + '% → ' + (it.toPct ?? 100) + '%') : '');
+            const inner = '<span>' + escapeHtml(titleTxt) + '</span><span class="qs-bd-reset-sub">' + escapeHtml(subTxt) + '</span>';
+            if (isOfficial && it.link) {
+              return '<a class="qs-bd-reset is-sudden" href="' + escapeHtml(it.link) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" title="' + escapeHtml(tipTxt) + '">' + inner + '</a>';
+            }
+            return '<div class="qs-bd-reset' + (isSudden ? ' is-sudden' : '') + '" title="' + escapeHtml(tipTxt) + '">' + inner + '</div>';
+          }
+          const remW = Math.max(0, Math.min(100, Number(it.endRem) || 0));
+          const usedW = Math.max(0, Math.min(100 - remW, Number(it.usedWeek) || 0));
+          const used5 = Number(it.used5h) || 0;
+          const fmt1 = (n) => Number(n || 0).toFixed(1) + '%';
+          const numParts = [
+            '<span class="v-rem">' + fmt1(remW) + '</span>',
+            usedW > 0
+              ? '<span class="v-used">-' + fmt1(usedW) + '</span>'
+              : '<span>0.0%</span>',
+            used5 > 0
+              ? '<span class="v-5h">-' + fmt1(used5) + '</span>'
+              : '<span class="v-5h">--</span>'
+          ];
+
+          let paceTicksHtml = '';
+          if (!paceTicksRendered && unit === 'day' && it.dateKey === todayDk && daySlicesHrs.length >= 2 && todayStartRem > 0) {
+            paceTicksRendered = true;
+            // Reverse so today's slice sits on the right (matching purple used bar eating inward)
+            const orderedHrs = daySlicesHrs.slice().reverse();
+            let cells = '';
+            for (let k = 0; k < orderedHrs.length; k++) cells += '<span class="qs-bd-pace-cell"></span>';
+            const colsCss = orderedHrs.map((h) => h.toFixed(2) + 'fr').join(' ');
+            paceTicksHtml = '<div class="qs-bd-pace-grid" style="width:' + todayStartRem.toFixed(2) + '%;grid-template-columns:' + colsCss + ';">' + cells + '</div>';
+          }
+
+          const leftHtml = inlineReset
+            ? buildInlineResetBadge(inlineReset)
+            : ('<span class="qs-bd-date">' + escapeHtml(it.label) + '</span>');
+          const rowCls = 'qs-bd-row' + (inlineReset ? (' has-inline-reset' + (inlineReset.type === 'sudden' ? ' is-sudden' : '')) : '');
+
+          const lastSliceHrs = daySlicesHrs.length > 0 ? Math.round(daySlicesHrs[daySlicesHrs.length - 1] * 10) / 10 : 0;
+          const paceTipTxt = paceTicksHtml
+            ? (' · 刻度按真实小时比例（末日 ' + lastSliceHrs + 'h，整日日均 ' + (Math.round(dailyPaceStep * 10) / 10) + '%/天）')
+            : '';
+          return '<div class="' + rowCls + '" title="期初 ' + it.startRem + '% → 期末 ' + remW + '%（消耗 ' + usedW + '%）' + paceTipTxt + '">' +
+            '<div class="qs-bd-row-top">' +
+              leftHtml +
+              '<span class="qs-bd-nums">' + numParts.join('') + '</span>' +
+            '</div>' +
+            '<div class="qs-bd-track">' +
+              '<div class="qs-bd-seg-rem" style="width:' + remW.toFixed(1) + '%;"></div>' +
+              '<div class="qs-bd-seg-used" style="width:' + usedW.toFixed(1) + '%;"></div>' +
+              paceTicksHtml +
+            '</div>' +
+          '</div>';
+        };
+
+        // Group same-day reset-split items together with a linked visual bracket
+        const groupedBlocks = [];
+        for (let i = 0; i < visible.length; i++) {
+          const it = visible[i];
+          if (unit === 'day' && it.dateKey) {
+            let j = i;
+            let hasResetInDay = false;
+            while (j < visible.length && visible[j].dateKey === it.dateKey) {
+              if (visible[j].kind === 'reset') hasResetInDay = true;
+              j += 1;
+            }
+            if (hasResetInDay && (j - i) > 1) {
+              const slice = visible.slice(i, j);
+              const anySudden = slice.some((x) => x.kind === 'reset' && x.type === 'sudden');
+              const headHtml = renderSingleRow(slice[0]);
+              const tailParts = [];
+              for (let k = 1; k < slice.length; k++) {
+                const cur = slice[k];
+                const next = slice[k + 1];
+                if (cur.kind === 'reset' && next && next.kind !== 'reset') {
+                  tailParts.push(renderSingleRow(next, cur));
+                  k += 1;
+                } else {
+                  tailParts.push(renderSingleRow(cur));
+                }
+              }
+              groupedBlocks.push(
+                '<div class="qs-bd-linked-group">' +
+                  headHtml +
+                  '<div class="qs-bd-linked-sub' + (anySudden ? ' is-sudden' : '') + '">' + tailParts.join('') + '</div>' +
+                '</div>'
+              );
+              i = j - 1;
+              continue;
+            }
+          }
+          groupedBlocks.push(renderSingleRow(it));
+        }
+
+        const colHeaderHtml = groupedBlocks.length > 0
+          ? '<div class="qs-bd-col-header"><span>' + (unit === 'week' ? '周期' : '日期') + '</span><span class="qs-bd-col-head"><span title="该' + (unit === 'week' ? '周期' : '天') + '结束时的周额度剩余">周剩余</span><span title="该' + (unit === 'week' ? '周期' : '天') + '累计消耗的周额度">周消耗</span><span title="该' + (unit === 'week' ? '周期' : '天') + '累计消耗的 5 小时额度（可超过 100%）">5h</span></span></div>'
+          : '';
+        const rowsHtml = groupedBlocks.length > 0
+          ? (colHeaderHtml + groupedBlocks.join(''))
+          : '<div class="qs-empty" style="padding:14px 0;">暂无明细记录</div>';
+
+        let upcomingHtml = '';
+        if (nextRstMs > nowMs) {
+          const d = new Date(nextRstMs);
+          const mm = String(d.getMonth() + 1).padStart(2, '0');
+          const dd = String(d.getDate()).padStart(2, '0');
+          const hh = String(d.getHours()).padStart(2, '0');
+          const mi = String(d.getMinutes()).padStart(2, '0');
+          const resetDateStr = mm + '/' + dd + ' ' + hh + ':' + mi + '（' + fmtRelativeWeekday(d, nowMs) + '）';
+
+          const remMsNow = Math.max(0, nextRstMs - nowMs);
+          const remTotalMin = Math.ceil(remMsNow / 60000);
+          const remH = Math.floor(remTotalMin / 60);
+          const remM = remTotalMin % 60;
+          const remHmStr = (remH > 0 ? (remH + 'h') : '') + String(remM).padStart(2, '0') + 'm';
+
+          const perDay = Math.round(dailyPaceStep * 10) / 10;
+          const metric1Lbl = remMsNow < 86400000
+            ? (calendarDaysInclToday >= 2 ? '剩余时间' : '当前剩余')
+            : '日均可用';
+          const metric1Val = remMsNow < 86400000
+            ? (calendarDaysInclToday >= 2 ? remHmStr : ((curRemW !== null ? curRemW : todayStartRem) + '%'))
+            : (todayStartRem !== null ? (perDay + '%/天') : '--');
+
+          // Pace prediction starting from day 4 (elapsed >= 3 days since cycle start)
+          const cycleStartMs = nextRstMs - 7 * 86400000;
+          const elapsedDays = (nowMs - cycleStartMs) / 86400000;
+          const remDays = Math.max(0, (nextRstMs - nowMs) / 86400000);
+          let isWarn = false;
+          let statusPillHtml = '';
+          let metric3Val = '--';
+          let metric3Cls = '';
+          if (elapsedDays >= 3 && curRemW !== null) {
+            const cycleUsed = Math.max(0, 100 - curRemW);
+            const avgDaily = Math.round((cycleUsed / elapsedDays) * 10) / 10;
+            const projectedUsed = cycleUsed + (cycleUsed / elapsedDays) * remDays;
+            metric3Val = avgDaily + '%/天';
+            if (projectedUsed > 100 && avgDaily > 0) {
+              isWarn = true;
+              metric3Cls = ' is-warn';
+              const daysUntilEmpty = curRemW / (cycleUsed / elapsedDays);
+              const earlyDays = Math.max(0.1, Math.round((remDays - daysUntilEmpty) * 10) / 10);
+              statusPillHtml = '<span class="qs-bd-status-pill is-warn">⚠ 预计提前 ' + earlyDays + ' 天用完</span>';
+            } else {
+              metric3Cls = ' is-green';
+              const estRem = Math.max(0, Math.round((100 - projectedUsed)));
+              statusPillHtml = '<span class="qs-bd-status-pill">✓ 预计余 ' + estRem + '%</span>';
+            }
+          } else if (remMsNow < 86400000) {
+            statusPillHtml = '<span class="qs-bd-status-pill">剩 ' + escapeHtml(remHmStr) + '</span>';
+          }
+
+          upcomingHtml = '<div class="qs-bd-upcoming-reset' + (isWarn ? ' is-warn' : '') + '">' +
+            '<div class="qs-bd-upcoming-top">' +
+              '<span class="qs-bd-reset-title">↻ <strong>' + escapeHtml(resetDateStr) + '</strong> 重置</span>' +
+              statusPillHtml +
+            '</div>' +
+            '<div class="qs-bd-metrics-row">' +
+              '<div class="qs-bd-metric"><span class="qs-bd-metric-lbl">' + metric1Lbl + '</span><span class="qs-bd-metric-val is-purple">' + escapeHtml(metric1Val) + '</span></div>' +
+              '<div class="qs-bd-metric"><span class="qs-bd-metric-lbl">今日已用</span><span class="qs-bd-metric-val">' + escapeHtml(String(todayUsed)) + '%</span></div>' +
+              '<div class="qs-bd-metric"><span class="qs-bd-metric-lbl">近3天日均</span><span class="qs-bd-metric-val' + metric3Cls + '">' + escapeHtml(metric3Val) + '</span></div>' +
+            '</div>' +
+          '</div>';
+        }
+
+        const moreBtnHtml = hasMore
+          ? '<button type="button" class="qs-bd-more-btn" data-action="qs-bd-more">向下滚动或点击加载更多（已显示 ' + dataCount + '/' + totalDataItems + '）</button>'
+          : '';
+
+        return '<div class="qs-card">' +
+          '<div class="qs-bd-head">' +
+            '<div class="qs-chart-title">消耗明细 <span class="qs-chart-sub"><span class="qs-dot" style="background:#10b981;vertical-align:middle;"></span> 剩余 &nbsp;<span class="qs-dot" style="background:var(--qs-used-bar);vertical-align:middle;"></span> 消耗</span></div>' +
+            '<div class="qs-bd-unit-seg">' +
+              '<button type="button" class="qs-bd-unit-btn' + (unit === 'day' ? ' is-active' : '') + '" data-action="qs-bd-unit" data-unit="day">按天</button>' +
+              '<button type="button" class="qs-bd-unit-btn' + (unit === 'week' ? ' is-active' : '') + '" data-action="qs-bd-unit" data-unit="week">按周</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="qs-bd-scroll" id="qs-bd-scroll">' + upcomingHtml + rowsHtml + moreBtnHtml + '</div>' +
+        '</div>';
+      }
+
+      function buildSmoothLinePath(coords) {
+        if (!coords || coords.length === 0) return '';
+        if (coords.length === 1) return 'M ' + coords[0].x.toFixed(1) + ' ' + coords[0].y.toFixed(1);
+        // Step-after line: hold horizontal straight line until the next point, then jump vertically
+        let d = 'M ' + coords[0].x.toFixed(1) + ' ' + coords[0].y.toFixed(1);
+        for (let i = 1; i < coords.length; i++) {
+          const p1 = coords[i];
+          d += ' H ' + p1.x.toFixed(1) + ' V ' + p1.y.toFixed(1);
+        }
+        return d;
+      }
+
+      function renderQuotaStatsTab() {
+        const container = document.getElementById('quota-tab-container');
+        if (!container || state.mainTab !== 'quota') return;
+        const data = state.quotaStatsData;
+        const range = state.quotaStatsRange || '7d';
+        const metric = state.quotaStatsMetric || 'both';
+        const rangeLabelMap = {
+          cycle: '周期内',
+          '24h': '近 24 小时',
+          '7d': '近 1 周',
+          '14d': '近 2 周',
+          '30d': '近 30 天',
+          all: '全部记录',
+          custom: '自定义时段'
+        };
+        const rangeLabel = rangeLabelMap[range] || '近 1 周';
+        const isShortAxis = range === '24h' || (range === 'custom' && data && (data.windowEndMs - data.windowStartMs) <= 48 * 3600 * 1000);
+
+        if (!data) {
+          container.innerHTML =
+            '<div class="qs-wrap"><div class="qs-card"><div class="qs-empty">' +
+            (state.quotaStatsLoading ? '正在加载额度历史数据...' : '暂无额度历史数据') +
+            '</div></div></div>';
+          return;
+        }
+
+        const cur = data.current || {};
+        const sum = data.summary || {};
+        const pts = Array.isArray(data.points) ? data.points : [];
+        const resets = Array.isArray(data.resets) ? data.resets : [];
+        const pools = Array.isArray(data.pools) ? data.pools : [];
+        const remW = typeof cur.remWeek === 'number' ? cur.remWeek : null;
+        const rem5 = typeof cur.rem5h === 'number' ? cur.rem5h : null;
+        const remWClass = remW === null ? '' : (remW <= 10 ? 'is-red' : (remW <= 30 ? 'is-amber' : 'is-green'));
+
+        // Build SVG chart
+        const rawCardW = Math.round(container.clientWidth || 440) - 28;
+        const W = Math.max(260, rawCardW);
+        const H = Math.round(Math.max(132, Math.min(176, W * 0.31)));
+        state._qsLastChartW = W;
+        const padL = 32;
+        const padR = 12;
+        const padT = 8;
+        const padB = 18;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+        const tStart = data.windowStartMs || (pts.length ? pts[0].ts : Date.now() - 86400000);
+        const tEnd = Math.max(tStart + 60000, data.windowEndMs || Date.now());
+        const xOf = (ts) => padL + Math.max(0, Math.min(1, (ts - tStart) / (tEnd - tStart))) * plotW;
+        const yOf = (pct) => padT + (1 - Math.max(0, Math.min(100, pct)) / 100) * plotH;
+
+        const weekCoords = [];
+        const fiveCoords = [];
+        for (const p of pts) {
+          const x = xOf(p.ts);
+          if (typeof p.remWeek === 'number') weekCoords.push({ x, y: yOf(p.remWeek), ts: p.ts, val: p.remWeek });
+          if (typeof p.rem5h === 'number') fiveCoords.push({ x, y: yOf(p.rem5h), ts: p.ts, val: p.rem5h });
+        }
+
+        const showWeek = metric === 'both' || metric === 'week';
+        const show5h = metric === 'both' || metric === '5h';
+
+        let svgGrid = '';
+        for (const tick of [0, 25, 50, 75, 100]) {
+          const y = yOf(tick).toFixed(1);
+          svgGrid += '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="rgba(148,163,184,0.22)" stroke-dasharray="3 3" stroke-width="1"/>';
+          svgGrid += '<text x="' + (padL - 5) + '" y="' + (Number(y) + 3.5).toFixed(1) + '" text-anchor="end" font-size="9.5" fill="rgba(148,163,184,0.85)">' + tick + '%</text>';
+        }
+
+        // X axis ticks (5 evenly spaced)
+        const xTickCount = 5;
+        for (let i = 0; i < xTickCount; i++) {
+          const ts = tStart + ((tEnd - tStart) * i) / (xTickCount - 1);
+          const x = xOf(ts).toFixed(1);
+          svgGrid += '<line x1="' + x + '" y1="' + padT + '" x2="' + x + '" y2="' + (padT + plotH) + '" stroke="rgba(148,163,184,0.14)" stroke-dasharray="3 3" stroke-width="1"/>';
+          const anchor = i === 0 ? 'start' : (i === xTickCount - 1 ? 'end' : 'middle');
+          svgGrid += '<text x="' + x + '" y="' + (H - 5) + '" text-anchor="' + anchor + '" font-size="9.5" fill="rgba(148,163,184,0.9)">' + escapeHtml(fmtAxisDate(ts, isShortAxis ? 'today' : 'week')) + '</text>';
+        }
+
+        let weekLayer = '';
+        if (showWeek && weekCoords.length > 0) {
+          const linePath = buildSmoothLinePath(weekCoords);
+          const baseY = (padT + plotH).toFixed(1);
+          const areaPath = linePath +
+            ' L ' + weekCoords[weekCoords.length - 1].x.toFixed(1) + ' ' + baseY +
+            ' L ' + weekCoords[0].x.toFixed(1) + ' ' + baseY + ' Z';
+          weekLayer =
+            '<path d="' + areaPath + '" fill="url(#qsWeekGrad)"/>' +
+            '<path d="' + linePath + '" fill="none" stroke="#10b981" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>';
+        }
+
+        let fiveLayer = '';
+        if (show5h && fiveCoords.length > 0) {
+          const linePath5 = buildSmoothLinePath(fiveCoords);
+          fiveLayer =
+            '<path d="' + linePath5 + '" fill="none" stroke="#6366f1" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>';
+        }
+
+        let resetLayer = '';
+        for (const r of resets) {
+          const rx = xOf(r.ts).toFixed(1);
+          const isSudden = r.type === 'sudden';
+          const col = isSudden ? '#f59e0b' : '#10b981';
+          resetLayer +=
+            '<line x1="' + rx + '" y1="' + padT + '" x2="' + rx + '" y2="' + (padT + plotH) + '" stroke="' + col + '" stroke-dasharray="3 2" stroke-width="1.3" opacity="0.85"/>' +
+            '<circle cx="' + rx + '" cy="' + (padT + plotH).toFixed(1) + '" r="3.4" fill="' + col + '" stroke="#ffffff" stroke-width="1"/>';
+        }
+
+        const poolOptionsHtml = pools.length > 1
+          ? '<select class="qs-select" id="qs-pool-select" data-action="qs-change-pool">' +
+              pools.map((p) => '<option value="' + escapeHtml(p.key) + '"' + (p.key === data.pool ? ' selected' : '') + '>' + escapeHtml(p.key === 'claude' ? 'Claude/GPT' : 'Gemini') + '</option>').join('') +
+            '</select>'
+          : '';
+
+        const metricSelectHtml =
+          '<select class="qs-select" id="qs-metric-select" data-action="qs-change-metric">' +
+            '<option value="both"' + (metric === 'both' ? ' selected' : '') + '>周 + 5小时</option>' +
+            '<option value="week"' + (metric === 'week' ? ' selected' : '') + '>仅周额度</option>' +
+            '<option value="5h"' + (metric === '5h' ? ' selected' : '') + '>仅 5 小时</option>' +
+          '</select>';
+
+        const resetBadgesHtml = resets.length > 0
+          ? resets.map((r) => {
+              const isSudden = r.type === 'sudden';
+              const isOfficial = r.source === 'resetgemini';
+              const gapText = r.elapsedMs ? ' · 距上次满额 ' + fmtDurationShort(r.elapsedMs) : '';
+              const pctText = (typeof r.fromPct === 'number' && typeof r.toPct === 'number') ? (' (' + r.fromPct + '% → ' + r.toPct + '%' + gapText + ')') : '';
+              const titleStr = (isOfficial ? ('[ResetGemini] ' + (r.summary || r.title || '') + '\n') : '') + fmtFullDateTime(r.ts) + pctText;
+              const label = isOfficial
+                ? ('⚡ 突发重置 · ' + fmtAxisDate(r.ts, isShortAxis ? 'today' : 'week'))
+                : ((isSudden ? '⚠️ 突发重置 ' : '↻ 周重置 ') + fmtAxisDate(r.ts, isShortAxis ? 'today' : 'week') + (isSudden && r.elapsedMs ? (' (' + fmtDurationShort(r.elapsedMs) + ')') : ''));
+              if (isOfficial && r.link) {
+                return '<a class="qs-reset-badge is-sudden" href="' + escapeHtml(r.link) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" title="' + escapeHtml(titleStr) + '">' + escapeHtml(label) + '</a>';
+              }
+              return '<span class="qs-reset-badge' + (isSudden ? ' is-sudden' : '') + '" title="' + escapeHtml(titleStr) + '">' + escapeHtml(label) + '</span>';
+            }).join('')
+          : '<span style="font-size:11px;color:var(--muted-foreground,#94a3b8);">本时间段内未检测到周重置或突发重置事件</span>';
+
+        const fmtDropPct = (v) => {
+          const n = Number(v);
+          if (!Number.isFinite(n) || n <= 0) return '0%';
+          return (Math.round(n * 10) / 10).toFixed(n % 1 === 0 ? 0 : 1) + '%';
+        };
+
+        const fmtCompactReset = (resetMs) => {
+          if (!resetMs) return '';
+          const diffMs = resetMs - Date.now();
+          if (diffMs <= 0) return '即将重置';
+          const totalMin = Math.ceil(diffMs / 60000);
+          const days = Math.floor(totalMin / 1440);
+          const hours = Math.floor((totalMin % 1440) / 60);
+          const mins = totalMin % 60;
+          if (days > 0) return days + 'd' + hours + 'h';
+          if (hours > 0) return hours + 'h' + mins + 'm';
+          return mins + 'm';
+        };
+        const barCol = (pct) => pct === null ? '#94a3b8' : (pct <= 10 ? '#ef4444' : (pct <= 30 ? '#f59e0b' : '#10b981'));
+        const rst5Compact = fmtCompactReset(cur.reset5hMs);
+        const rstWCompact = fmtCompactReset(cur.resetWeekMs);
+        const text5Bar = rem5 !== null ? ('剩 ' + rem5 + '%' + (rst5Compact ? ' · ' + rst5Compact : '')) : '同步中…';
+        const textWBar = remW !== null ? ('剩 ' + remW + '%' + (rstWCompact ? ' · ' + rstWCompact : '')) : '同步中…';
+
+        const toLocalInputVal = (ms) => {
+          const d = new Date(ms || Date.now());
+          const pad = (n) => String(n).padStart(2, '0');
+          return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+        };
+        const fmtSpanTitle = (sMs, eMs) => {
+          const ds = new Date(sMs);
+          const de = new Date(eMs);
+          const sm = ds.getMonth() + 1;
+          const sd = ds.getDate();
+          const em = de.getMonth() + 1;
+          const ed = de.getDate();
+          if (sm === em && sd === ed) return sm + '月' + sd + '日';
+          if (sm === em) return sm + '月' + sd + '日 ~ ' + ed + '日';
+          return sm + '月' + sd + '日 ~ ' + em + '月' + ed + '日';
+        };
+        const rangeBtns = [
+          ['cycle', '周期内'],
+          ['24h', '24小时'],
+          ['7d', '1周'],
+          ['14d', '2周'],
+          ['30d', '30天'],
+          ['all', '全部'],
+          ['custom', '自定义']
+        ].map(([k, lbl]) =>
+          '<button type="button" class="qs-seg-btn' + (range === k ? ' is-active' : '') + '" data-action="qs-range" data-range="' + k + '">' + lbl + '</button>'
+        ).join('');
+        const customRowHtml = range === 'custom'
+          ? '<div class="qs-custom-row">' +
+              '<input type="datetime-local" class="qs-date-input" data-action="qs-custom-start" value="' + toLocalInputVal(state.quotaStatsCustomStart || tStart) + '">' +
+              '<span class="qs-date-sep">至</span>' +
+              '<input type="datetime-local" class="qs-date-input" data-action="qs-custom-end" value="' + toLocalInputVal(state.quotaStatsCustomEnd || tEnd) + '">' +
+            '</div>'
+          : '';
+
+        const topCollapsed = Boolean(state.quotaStatsTopCollapsed);
+        const topCollapseBtnHtml =
+          '<button type="button" class="qs-collapse-btn' + (topCollapsed ? ' is-collapsed' : '') + '" data-action="qs-toggle-top" title="' + (topCollapsed ? '展开趋势卡片' : '收起趋势卡片') + '" aria-label="' + (topCollapsed ? '展开趋势卡片' : '收起趋势卡片') + '">' +
+            '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>' +
+          '</button>';
+
+        container.innerHTML =
+          '<div class="qs-wrap">' +
+            '<div class="qs-card' + (topCollapsed ? ' is-collapsed' : '') + '">' +
+              '<div class="qs-toolbar" style="margin-bottom:' + (topCollapsed ? '0' : '7px') + ';">' +
+                '<span class="qs-date-range-label">' + escapeHtml(fmtSpanTitle(tStart, tEnd)) + '</span>' +
+                '<div class="qs-controls-right">' + poolOptionsHtml + metricSelectHtml + topCollapseBtnHtml + '</div>' +
+              '</div>' +
+              (topCollapsed ? '' : (
+              '<div class="qs-seg" style="margin-bottom:8px;">' + rangeBtns + '</div>' +
+              customRowHtml +
+              '<div class="qs-summary-line" style="border-top:none;padding-top:2px;">' +
+                '<span>' + escapeHtml(rangeLabel) + '：周 <strong>-' + fmtDropPct(sum.weekDropTotal || 0) + '</strong></span>' +
+                '<span>·</span>' +
+                '<span>5h <span class="is-5h">-' + fmtDropPct(sum.fiveHDropTotal || 0) + '</span></span>' +
+                '<span>·</span>' +
+                '<span>最低剩 ' + (sum.minWeek !== null ? formatQuotaPct(sum.minWeek) : '--') + '</span>' +
+              '</div>' +
+              '<div class="qs-chart-divider"></div>' +
+              '<div class="qs-chart-head is-collapsible" data-action="qs-toggle-chart" style="margin-bottom:' + (state.quotaStatsChartCollapsed ? '0' : '2px') + ';">' +
+                '<div class="qs-chart-title"><span class="qs-chart-chevron' + (state.quotaStatsChartCollapsed ? ' is-collapsed' : '') + '">▾</span>额度趋势 <span class="qs-chart-sub">' + escapeHtml(rangeLabel) + ' · ' + pts.length + ' 点</span></div>' +
+                '<div class="qs-legend">' +
+                  (showWeek ? '<span class="qs-legend-item"><span class="qs-dot" style="background:#10b981;"></span>周剩余(面积)</span>' : '') +
+                  (show5h ? '<span class="qs-legend-item"><span class="qs-dot" style="background:#6366f1;"></span>5h剩余(折线)</span>' : '') +
+                '</div>' +
+              '</div>' +
+              (state.quotaStatsChartCollapsed ? '' : (
+                '<div class="qs-chart-box" id="qs-chart-box">' +
+                  '<div class="qs-hover-pill" id="qs-hover-pill" style="display:none;top:2px;"></div>' +
+                  '<div class="qs-reset-hover-pop" id="qs-reset-hover-pop" style="display:none;"></div>' +
+                  (pts.length > 0
+                    ? '<svg class="qs-chart-svg" id="qs-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" style="height:' + H + 'px;">' +
+                        '<defs>' +
+                          '<linearGradient id="qsWeekGrad" x1="0" y1="0" x2="0" y2="1">' +
+                            '<stop offset="0%" stop-color="#10b981" stop-opacity="0.32"/>' +
+                            '<stop offset="100%" stop-color="#10b981" stop-opacity="0.02"/>' +
+                          '</linearGradient>' +
+                        '</defs>' +
+                        svgGrid +
+                        weekLayer +
+                        fiveLayer +
+                        resetLayer +
+                        '<line id="qs-hover-line" x1="0" y1="' + padT + '" x2="0" y2="' + (padT + plotH) + '" stroke="rgba(100,116,139,0.55)" stroke-dasharray="2 2" stroke-width="1" style="display:none;"/>' +
+                        '<circle id="qs-hover-dot-w" cx="0" cy="0" r="3.6" fill="#10b981" stroke="#ffffff" stroke-width="1.4" style="display:none;"/>' +
+                        '<circle id="qs-hover-dot-5" cx="0" cy="0" r="3.2" fill="#6366f1" stroke="#ffffff" stroke-width="1.4" style="display:none;"/>' +
+                      '</svg>'
+                    : '<div class="qs-empty">该时间范围内暂无额度采样点</div>') +
+                '</div>'
+              )))) +
+            '</div>' +
+            renderQuotaBreakdownCard(data, range, fmtDropPct) +
+          '</div>';
+
+        if (!state._qsResizeObserved && typeof ResizeObserver !== 'undefined') {
+          state._qsResizeObserved = true;
+          let qsResizeRaf = 0;
+          const ro = new ResizeObserver(() => {
+            if (state.mainTab !== 'quota' || state.quotaStatsTopCollapsed || state.quotaStatsChartCollapsed || !state.quotaStatsData) return;
+            const nextW = Math.max(260, Math.round(container.clientWidth || 440) - 28);
+            if (Math.abs(nextW - (state._qsLastChartW || 0)) < 4) return;
+            if (qsResizeRaf) cancelAnimationFrame(qsResizeRaf);
+            qsResizeRaf = requestAnimationFrame(() => {
+              qsResizeRaf = 0;
+              renderQuotaStatsTab();
+            });
+          });
+          ro.observe(container);
+        }
+
+        if (!state._qsWindowScrollBound) {
+          state._qsWindowScrollBound = true;
+          const tryAutoLoadMore = () => {
+            if (state.mainTab !== 'quota' || !state.quotaStatsData) return;
+            const docEl = document.documentElement;
+            const scrollBottom = (window.scrollY || docEl.scrollTop || 0) + window.innerHeight;
+            const totalH = Math.max(docEl.scrollHeight || 0, document.body.scrollHeight || 0);
+            if (totalH > 0 && scrollBottom >= totalH - 36) {
+              const bdUnit = state.quotaStatsBreakdownUnit === 'week' ? 'week' : 'day';
+              const fullList = bdUnit === 'week' ? (state.quotaStatsData.weeklyTimeline || []) : (state.quotaStatsData.dailyTimeline || []);
+              const totalItems = fullList.filter((it) => it.kind !== 'reset').length;
+              if (bdUnit === 'week') {
+                if ((state.quotaStatsBreakdownWeekLimit || 9) < totalItems) {
+                  state.quotaStatsBreakdownWeekLimit = Math.min(totalItems, (state.quotaStatsBreakdownWeekLimit || 9) + 9);
+                  renderQuotaStatsTab();
+                }
+              } else if ((state.quotaStatsBreakdownLimit || 14) < totalItems) {
+                state.quotaStatsBreakdownLimit = Math.min(totalItems, (state.quotaStatsBreakdownLimit || 14) + 7);
+                renderQuotaStatsTab();
+              }
+            }
+          };
+          window.addEventListener('scroll', tryAutoLoadMore, { passive: true });
+        }
+
+        // Bind hover tooltip on SVG chart
+        const svgEl = document.getElementById('qs-chart-svg');
+        const pillEl = document.getElementById('qs-hover-pill');
+        const resetPopEl = document.getElementById('qs-reset-hover-pop');
+        const hoverLine = document.getElementById('qs-hover-line');
+        const dotW = document.getElementById('qs-hover-dot-w');
+        const dot5 = document.getElementById('qs-hover-dot-5');
+        if (svgEl && pts.length > 0) {
+          svgEl.addEventListener('mousemove', (ev) => {
+            const rect = svgEl.getBoundingClientRect();
+            if (!rect.width) return;
+            const relX = ((ev.clientX - rect.left) / rect.width) * W;
+            const frac = Math.max(0, Math.min(1, (relX - padL) / plotW));
+            const targetTs = tStart + frac * (tEnd - tStart);
+            let best = pts[0];
+            let bestDist = Math.abs(pts[0].ts - targetTs);
+            for (let i = 1; i < pts.length; i++) {
+              const d = Math.abs(pts[i].ts - targetTs);
+              if (d < bestDist) {
+                bestDist = d;
+                best = pts[i];
+              }
+            }
+            const bx = xOf(best.ts);
+            if (hoverLine) {
+              hoverLine.setAttribute('x1', bx.toFixed(1));
+              hoverLine.setAttribute('x2', bx.toFixed(1));
+              hoverLine.style.display = '';
+            }
+            if (dotW && showWeek && typeof best.remWeek === 'number') {
+              dotW.setAttribute('cx', bx.toFixed(1));
+              dotW.setAttribute('cy', yOf(best.remWeek).toFixed(1));
+              dotW.style.display = '';
+            } else if (dotW) {
+              dotW.style.display = 'none';
+            }
+            if (dot5 && show5h && typeof best.rem5h === 'number') {
+              dot5.setAttribute('cx', bx.toFixed(1));
+              dot5.setAttribute('cy', yOf(best.rem5h).toFixed(1));
+              dot5.style.display = '';
+            } else if (dot5) {
+              dot5.style.display = 'none';
+            }
+            if (pillEl) {
+              const parts = [fmtFullDateTime(best.ts)];
+              if (showWeek && typeof best.remWeek === 'number') parts.push('周剩 ' + best.remWeek + '%');
+              if (show5h && typeof best.rem5h === 'number') parts.push('5h剩 ' + best.rem5h + '%');
+              const pillLeftPct = Math.max(24, Math.min(76, (bx / W) * 100));
+              pillEl.style.left = pillLeftPct.toFixed(1) + '%';
+              pillEl.textContent = parts.join(' · ');
+              pillEl.style.display = '';
+            }
+            if (resetPopEl) {
+              let nearReset = null;
+              let nearDistPx = 18;
+              for (const r of resets) {
+                const rx = xOf(r.ts);
+                const dist = Math.abs(relX - rx);
+                if (dist <= nearDistPx) {
+                  nearDistPx = dist;
+                  nearReset = { r, rx };
+                }
+              }
+              if (nearReset) {
+                const { r, rx } = nearReset;
+                const isSudden = r.type === 'sudden';
+                const leftPct = Math.max(20, Math.min(80, (rx / W) * 100));
+                const pctStr = (typeof r.fromPct === 'number') ? (' · ' + r.fromPct + '% → ' + (r.toPct ?? 100) + '%') : '';
+                resetPopEl.className = 'qs-reset-hover-pop' + (isSudden ? ' is-sudden' : '');
+                resetPopEl.style.left = leftPct.toFixed(1) + '%';
+                resetPopEl.textContent = (isSudden ? '⚡ 突发重置 ' : '↻ 周重置 ') + fmtFullDateTime(r.ts) + pctStr;
+                resetPopEl.style.display = '';
+              } else {
+                resetPopEl.style.display = 'none';
+              }
+            }
+          });
+          svgEl.addEventListener('mouseleave', () => {
+            if (hoverLine) hoverLine.style.display = 'none';
+            if (dotW) dotW.style.display = 'none';
+            if (dot5) dot5.style.display = 'none';
+            if (pillEl) pillEl.style.display = 'none';
+            if (resetPopEl) resetPopEl.style.display = 'none';
+          });
+        }
+      }
+
+      document.addEventListener("click", (e) => {
+        const actionBtn = e.target && e.target.closest ? e.target.closest("[data-action]") : null;
+        if (!actionBtn) return;
+        const action = actionBtn.getAttribute("data-action");
+        if (action === "qs-force-refresh") {
+          void fetchQuotaStats(true);
+          return;
+        }
+        if (action === "qs-range") {
+          const r = actionBtn.getAttribute("data-range");
+          if (["cycle", "24h", "7d", "14d", "30d", "all", "custom"].includes(r)) {
+            state.quotaStatsRange = r;
+            state.quotaStatsBreakdownLimit = resolveMinBreakdownLimit(r, state.quotaStatsData, "day");
+            state.quotaStatsBreakdownWeekLimit = resolveMinBreakdownLimit(r, state.quotaStatsData, "week");
+            try { localStorage.setItem("aqs_range", r); } catch {}
+            if (r === "custom") {
+              if (!state.quotaStatsCustomStart || !state.quotaStatsCustomEnd || state.quotaStatsCustomEnd <= state.quotaStatsCustomStart) {
+                state.quotaStatsCustomEnd = Date.now();
+                state.quotaStatsCustomStart = state.quotaStatsCustomEnd - 24 * 3600 * 1000;
+              }
+            }
+            void fetchQuotaStats(false);
+          }
+          return;
+        }
+        if (action === "qs-bd-unit") {
+          const u = actionBtn.getAttribute("data-unit") === "week" ? "week" : "day";
+          state.quotaStatsBreakdownUnit = u;
+          try { localStorage.setItem("aqs_bd_unit", u); } catch {}
+          renderQuotaStatsTab();
+          return;
+        }
+        if (action === "qs-bd-more") {
+          if (state.quotaStatsBreakdownUnit === "week") {
+            state.quotaStatsBreakdownWeekLimit = (Number(state.quotaStatsBreakdownWeekLimit) || 9) + 9;
+          } else {
+            state.quotaStatsBreakdownLimit = (Number(state.quotaStatsBreakdownLimit) || 14) + 7;
+          }
+          renderQuotaStatsTab();
+          return;
+        }
+        if (action === "qs-toggle-top") {
+          state.quotaStatsTopCollapsed = !state.quotaStatsTopCollapsed;
+          try { localStorage.setItem("aqs_top_collapsed", state.quotaStatsTopCollapsed ? "1" : "0"); } catch {}
+          renderQuotaStatsTab();
+          return;
+        }
+        if (action === "qs-toggle-chart") {
+          state.quotaStatsChartCollapsed = !state.quotaStatsChartCollapsed;
+          try { localStorage.setItem("aqs_chart_collapsed", state.quotaStatsChartCollapsed ? "1" : "0"); } catch {}
+          renderQuotaStatsTab();
+          return;
+        }
+      });
+
+      document.addEventListener("change", (e) => {
+        const el = e.target;
+        if (!el || !el.getAttribute) return;
+        const action = el.getAttribute("data-action");
+        if (action === "qs-pool") {
+          state.quotaStatsPool = el.value || "gemini";
+          try { localStorage.setItem("aqs_pool", state.quotaStatsPool); } catch {}
+          void fetchQuotaStats(false);
+        } else if (action === "qs-metric") {
+          state.quotaStatsMetric = el.value || "both";
+          try { localStorage.setItem("aqs_metric", state.quotaStatsMetric); } catch {}
+          renderQuotaStatsTab();
+        } else if (action === "qs-custom-start") {
+          const ts = Date.parse(el.value);
+          if (Number.isFinite(ts) && ts > 0) {
+            state.quotaStatsCustomStart = ts;
+            try { localStorage.setItem("aqs_cstart", String(ts)); } catch {}
+            void fetchQuotaStats(false);
+          }
+        } else if (action === "qs-custom-end") {
+          const ts = Date.parse(el.value);
+          if (Number.isFinite(ts) && ts > 0) {
+            state.quotaStatsCustomEnd = ts;
+            try { localStorage.setItem("aqs_cend", String(ts)); } catch {}
+            void fetchQuotaStats(false);
+          }
+        }
+      });
+
+      void fetchQuotaStats(true);
+      setInterval(() => {
+        if (!document.hidden) void fetchQuotaStats(false);
+      }, 60000);
+    })();
+  </script>
+</body>
+</html>
