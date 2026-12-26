@@ -10,12 +10,13 @@
     html, body {
       margin: 0;
       padding: 0;
-      background: var(--background, #0f1117);
-      color: var(--foreground, #e5e7eb);
+      background: var(--background);
+      color: var(--foreground);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
       font-size: 13px;
       line-height: 1.45;
       overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
     }
     .app-shell {
       padding: 10px 12px 16px;
@@ -29,7 +30,7 @@
       gap: 8px;
       margin-bottom: 10px;
       padding: 2px 2px 6px;
-      border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+      border-bottom: 1px solid var(--border);
     }
     .app-brand {
       display: flex;
@@ -37,7 +38,7 @@
       gap: 7px;
       font-size: 13.5px;
       font-weight: 700;
-      color: var(--foreground, #e5e7eb);
+      color: var(--foreground);
       letter-spacing: -0.01em;
     }
     .app-brand-dot {
@@ -53,22 +54,29 @@
       gap: 4px;
       padding: 3px 9px;
       border-radius: 6px;
-      border: 1px solid var(--border, rgba(148, 163, 184, 0.28));
+      border: 1px solid var(--border);
       background: transparent;
-      color: var(--muted-foreground, #94a3b8);
+      color: var(--muted-foreground);
       font-size: 11.5px;
       cursor: pointer;
       transition: all 0.14s ease;
     }
     .app-refresh-btn:hover {
-      background: rgba(148, 163, 184, 0.12);
-      color: var(--foreground, #e5e7eb);
+      background: var(--secondary, rgba(148, 163, 184, 0.12));
+      color: var(--foreground);
     }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.32); border-radius: 999px; }
     ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.55); }
     :root, :root[data-qs-theme="dark"] {
+      color-scheme: dark;
+      --background: #101010;
+      --foreground: #ededed;
+      --card: #1c1c1c;
+      --border: rgba(255, 255, 255, 0.09);
+      --muted-foreground: #888888;
+      --secondary: rgba(255, 255, 255, 0.05);
       --qs-green: #34d399;
       --qs-purple: #c084fc;
       --qs-indigo: #818cf8;
@@ -78,14 +86,22 @@
       --qs-active-fg: #a5b4fc;
       --qs-seg-bg: rgba(255, 255, 255, 0.05);
       --qs-tick-color: #064e3b;
-      --qs-pop-bg: #1f242d;
-      --qs-pop-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+      --qs-pop-bg: #1e1e20;
+      --qs-pop-shadow: 0 3px 10px rgba(0, 0, 0, 0.50);
+      --qs-select-bg: #1c1c1c;
       --qs-select-border: rgba(255, 255, 255, 0.14);
       --qs-info-bg: rgba(255, 255, 255, 0.035);
       --qs-info-border: rgba(255, 255, 255, 0.09);
       --qs-used-bar: #a78bfa;
     }
     :root[data-qs-theme="light"] {
+      color-scheme: light;
+      --background: #ffffff;
+      --foreground: #111827;
+      --card: #ffffff;
+      --border: rgba(15, 23, 42, 0.10);
+      --muted-foreground: #64748b;
+      --secondary: rgba(15, 23, 42, 0.04);
       --qs-green: #059669;
       --qs-purple: #7c3aed;
       --qs-indigo: #4f46e5;
@@ -97,6 +113,7 @@
       --qs-tick-color: #065f46;
       --qs-pop-bg: #ffffff;
       --qs-pop-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+      --qs-select-bg: #ffffff;
       --qs-select-border: rgba(15, 23, 42, 0.12);
       --qs-info-bg: #f8fafc;
       --qs-info-border: #e2e8f0;
@@ -856,21 +873,48 @@
         return (Math.round(Math.max(0, Math.min(100, n)) * 10) / 10) + "%";
       }
 
+      let hasHostThemeVars = false;
+      function applyThemeVars(vars) {
+        if (!vars || typeof vars !== "object") return;
+        let applied = false;
+        for (const [k, v] of Object.entries(vars)) {
+          if (typeof k === "string" && k.startsWith("--") && typeof v === "string") {
+            document.documentElement.style.setProperty(k, v);
+            applied = true;
+          }
+        }
+        if (applied) hasHostThemeVars = true;
+      }
+      try {
+        const cachedTheme = sessionStorage.getItem("__aqs_theme_vars__");
+        if (cachedTheme) applyThemeVars(JSON.parse(cachedTheme));
+      } catch {}
       function syncQuotaThemeAttr() {
         try {
-          const cs = getComputedStyle(document.body);
-          const bg = (cs.backgroundColor || "").trim();
-          const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(bg);
-          if (m) {
-            const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
-            document.documentElement.setAttribute("data-qs-theme", lum >= 140 ? "light" : "dark");
-            return;
+          if (hasHostThemeVars) {
+            const bg = (getComputedStyle(document.body).backgroundColor || "").trim();
+            const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(bg);
+            if (m) {
+              const lum = (Number(m[1]) * 299 + Number(m[2]) * 587 + Number(m[3]) * 114) / 1000;
+              document.documentElement.setAttribute("data-qs-theme", lum >= 140 ? "light" : "dark");
+              return;
+            }
           }
         } catch {}
         const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
         document.documentElement.setAttribute("data-qs-theme", prefersLight ? "light" : "dark");
       }
+      window.__aqsSyncTheme = syncQuotaThemeAttr;
       syncQuotaThemeAttr();
+      window.addEventListener("message", (ev) => {
+        if (ev && ev.data && ev.data.type === "theme-change" && ev.data.payload && ev.data.payload.cssVariables) {
+          applyThemeVars(ev.data.payload.cssVariables);
+          try {
+            sessionStorage.setItem("__aqs_theme_vars__", JSON.stringify(ev.data.payload.cssVariables));
+          } catch {}
+          setTimeout(syncQuotaThemeAttr, 16);
+        }
+      });
       if (window.matchMedia) {
         try {
           window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", syncQuotaThemeAttr);

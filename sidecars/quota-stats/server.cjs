@@ -329,8 +329,16 @@ class QuotaStatsServer {
     this.historyPath = path.join(this.pluginDir, 'quota_history.json');
     this.resetGeminiCachePath = path.join(this.pluginDir, 'resetgemini_cache.json');
 
-    this.token = (process.env.ANTIGRAVITY_SIDECAR_TOKEN || '').trim() || crypto.randomBytes(16).toString('hex');
-    this.port = 0;
+    const envPort = parseInt(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || process.env.PORT || '', 10);
+    this.token =
+      String(
+        process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN ??
+        process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN ??
+        process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN ??
+        process.env.ANTIGRAVITY_SIDECAR_TOKEN ??
+        ''
+      ).trim() || crypto.randomBytes(16).toString('hex');
+    this.port = Number.isFinite(envPort) && envPort > 0 ? envPort : 0;
     this.server = null;
     this.cachedQuota = null;
     this.quotaFetchedAtMs = 0;
@@ -1045,6 +1053,32 @@ class QuotaStatsServer {
       return;
     }
 
+    if (req.method === 'GET' && pathname === '/preload.js') {
+      const preloadJs = `(function(){
+  if (window.__aqsPreloadLoaded) return;
+  window.__aqsPreloadLoaded = true;
+  window.addEventListener('message', function(ev) {
+    if (ev && ev.data && ev.data.type === 'theme-change' && ev.data.payload && ev.data.payload.cssVariables) {
+      var vars = ev.data.payload.cssVariables;
+      for (var k in vars) {
+        if (Object.prototype.hasOwnProperty.call(vars, k)) {
+          document.documentElement.style.setProperty(k, vars[k]);
+        }
+      }
+      try { sessionStorage.setItem('__aqs_theme_vars__', JSON.stringify(vars)); } catch (e) {}
+      if (typeof window.__aqsSyncTheme === 'function') window.__aqsSyncTheme();
+    }
+  });
+})();`;
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      res.end(preloadJs);
+      return;
+    }
+
     if (req.method === 'GET' && (pathname === '/' || pathname === '/ui.html')) {
       try {
         const html = rewriteUiHtmlLinks(this.readUiHtml(), this.token);
@@ -1079,7 +1113,7 @@ class QuotaStatsServer {
     this.server = srv;
     await new Promise((resolve, reject) => {
       srv.on('error', reject);
-      srv.listen(0, BIND_HOST, () => {
+      srv.listen(this.port, BIND_HOST, () => {
         const addr = srv.address();
         this.port = addr && typeof addr === 'object' ? addr.port : 0;
         try {

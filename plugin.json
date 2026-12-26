@@ -1,7 +1,7 @@
 {
   "name": "antigravity-quota-stats",
   "displayName": "Antigravity Quota Stats · 额度用量统计",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Zero-dependency native Sidecar plugin for Google Antigravity that tracks weekly & 5-hour model quota history (180 days), step-area trend charts, ResetGemini sudden-reset detection, daily/weekly aligned breakdown bars, proportional-hour pace dividers, and reset countdown predictions. No app.asar patching required.",
   "suggestedPrompts": [
     "打开额度统计面板，看看本周剩余额度和每天消耗情况",
