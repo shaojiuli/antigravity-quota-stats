@@ -343,6 +343,9 @@ class QuotaStatsServer {
     this.cachedQuota = null;
     this.quotaFetchedAtMs = 0;
     this.quotaFetchPromise = null;
+    this.lastQuotaSig = '';
+    this.cachedPlanInfo = { planName: '', email: '', userName: '', fetchedAtMs: 0, lastOkMs: 0 };
+    this.planFetchPromise = null;
     this._quotaHistory = null;
     this._resetGeminiCache = null;
     this._resetGeminiPromise = null;
@@ -437,18 +440,101 @@ class QuotaStatsServer {
     return this._resetGeminiPromise;
   }
 
+  computeQuotaGroupSignature(quota) {
+    const groups = Array.isArray(quota && quota.groups) ? quota.groups : [];
+    if (groups.length === 0) return '';
+    return groups.map((g) => {
+      const bStr = (Array.isArray(g && g.buckets) ? g.buckets : [])
+        .map((b) => `${b.windowKind || b.windowLabel || ''}:${typeof b.remainingPct === 'number' ? b.remainingPct : ''}:${Number(b.resetMs || b.resetAtMs) || 0}`)
+        .join(',');
+      return `${g.key || ''}|${g.label || ''}|${bStr}`;
+    }).join(';');
+  }
+
+  refreshUserPlanInfo(maxAgeMs = 120000) {
+    if (this.planFetchPromise) return this.planFetchPromise;
+    if (maxAgeMs > 0 && this.cachedPlanInfo.fetchedAtMs > 0 && Date.now() - this.cachedPlanInfo.fetchedAtMs < maxAgeMs) {
+      return Promise.resolve(this.cachedPlanInfo);
+    }
+    this.planFetchPromise = (async () => {
+      try {
+        const res = await callLanguageServerRpc('GetUserStatus', {
+          metadata: { ideName: 'antigravity', extensionName: 'antigravity', locale: 'en' }
+        }, 5000);
+        const us = res && res.userStatus;
+        if (us) {
+          const nowMs = Date.now();
+          this.cachedPlanInfo = {
+            planName: (us.planStatus && us.planStatus.planInfo && us.planStatus.planInfo.planName) || '',
+            email: us.email || '',
+            userName: us.name || '',
+            fetchedAtMs: nowMs,
+            lastOkMs: us.email ? nowMs : (this.cachedPlanInfo.lastOkMs || 0)
+          };
+        } else {
+          this.cachedPlanInfo.fetchedAtMs = Date.now();
+        }
+      } catch {
+        this.cachedPlanInfo.fetchedAtMs = Date.now();
+      } finally {
+        this.planFetchPromise = null;
+      }
+      return this.cachedPlanInfo;
+    })();
+    return this.planFetchPromise;
+  }
+
+  getQuotaHistoryLatestResetMs(accObj) {
+    if (!accObj || !accObj.pools || typeof accObj.pools !== 'object') return 0;
+    const gPts = accObj.pools.gemini && Array.isArray(accObj.pools.gemini.points) ? accObj.pools.gemini.points : [];
+    if (gPts.length > 0 && Array.isArray(gPts[gPts.length - 1])) {
+      return Number(gPts[gPts.length - 1][4]) || 0;
+    }
+    return 0;
+  }
+
+  getQuotaHistoryTotalPoints(accObj) {
+    if (!accObj || !accObj.pools || typeof accObj.pools !== 'object') return 0;
+    let total = 0;
+    for (const p of Object.values(accObj.pools)) {
+      if (p && Array.isArray(p.points)) total += p.points.length;
+    }
+    return total;
+  }
+
   ensureQuotaHistoryLoaded() {
     if (this._quotaHistory) return this._quotaHistory;
-    let store = { version: 1, pools: {} };
+    let store = { version: 2, accounts: {} };
+    let migratedFromV1 = false;
     try {
       if (fs.existsSync(this.historyPath)) {
         const parsed = JSON.parse(fs.readFileSync(this.historyPath, 'utf8'));
-        if (parsed && typeof parsed === 'object' && parsed.pools && typeof parsed.pools === 'object') {
-          store = parsed;
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.version === 2 && parsed.accounts && typeof parsed.accounts === 'object' && !Array.isArray(parsed.accounts)) {
+            store = parsed;
+          } else if (parsed.pools && typeof parsed.pools === 'object') {
+            const hasPoints = Object.values(parsed.pools).some((p) => p && Array.isArray(p.points) && p.points.length > 0);
+            store = {
+              version: 2,
+              accounts: hasPoints
+                ? {
+                    default: {
+                      email: 'default',
+                      userName: '',
+                      planName: '',
+                      updatedAtMs: Date.now(),
+                      pools: parsed.pools
+                    }
+                  }
+                : {}
+            };
+            migratedFromV1 = hasPoints;
+          }
         }
       }
     } catch {}
     this._quotaHistory = store;
+    if (migratedFromV1) this.saveQuotaHistory();
     return store;
   }
 
@@ -459,12 +545,54 @@ class QuotaStatsServer {
     } catch {}
   }
 
-  recordQuotaHistorySnapshot(quota) {
+  recordQuotaHistorySnapshot(quota, planInfo = null) {
     if (!quota || !Array.isArray(quota.groups) || quota.groups.length === 0) return;
     const store = this.ensureQuotaHistoryLoaded();
+    if (!store.accounts || typeof store.accounts !== 'object') store.accounts = {};
     const now = Date.now();
     const cutoff = now - 180 * 24 * 3600 * 1000;
+    const rawEmail = String((planInfo && planInfo.email) || '').trim().toLowerCase();
+    const accKeys = Object.keys(store.accounts);
+
+    let accKey = rawEmail;
+    if (!accKey) {
+      if (accKeys.some((k) => k !== 'default')) return;
+      accKey = 'default';
+    } else if (accKeys.length === 1 && accKeys[0] === 'default') {
+      const geminiGrp = quota.groups.find((g) => g && this.normalizePoolKey(g.key || g.label) === 'gemini');
+      const bw = geminiGrp && Array.isArray(geminiGrp.buckets) ? geminiGrp.buckets.find((b) => b && b.windowKind === 'weekly') : null;
+      const curRstW = bw && typeof bw.resetMs === 'number' ? bw.resetMs : 0;
+      const legacyRstW = this.getQuotaHistoryLatestResetMs(store.accounts.default);
+      if (legacyRstW === 0 || (curRstW > 0 && Math.abs(curRstW - legacyRstW) <= 24 * 3600 * 1000)) {
+        store.accounts[accKey] = {
+          ...store.accounts.default,
+          email: accKey,
+          userName: String((planInfo && planInfo.userName) || '').trim(),
+          planName: String((planInfo && planInfo.planName) || '').trim(),
+          updatedAtMs: now
+        };
+        delete store.accounts.default;
+      }
+    }
+
+    if (!store.accounts[accKey]) {
+      store.accounts[accKey] = {
+        email: accKey,
+        userName: String((planInfo && planInfo.userName) || '').trim(),
+        planName: String((planInfo && planInfo.planName) || '').trim(),
+        updatedAtMs: now,
+        pools: {}
+      };
+    }
+    const accObj = store.accounts[accKey];
+    if (!accObj.pools || typeof accObj.pools !== 'object') accObj.pools = {};
     let changed = false;
+    if (planInfo) {
+      const nextUser = String(planInfo.userName || '').trim();
+      const nextPlan = String(planInfo.planName || '').trim();
+      if (nextUser && accObj.userName !== nextUser) { accObj.userName = nextUser; changed = true; }
+      if (nextPlan && accObj.planName !== nextPlan) { accObj.planName = nextPlan; changed = true; }
+    }
 
     for (const grp of quota.groups) {
       if (!grp || !Array.isArray(grp.buckets)) continue;
@@ -478,13 +606,13 @@ class QuotaStatsServer {
       // Skip single-bucket snapshots (e.g. accidental free-tier fallback)
       if (rem5 === null || remW === null) continue;
 
-      if (!store.pools[pKey]) {
-        store.pools[pKey] = {
+      if (!accObj.pools[pKey]) {
+        accObj.pools[pKey] = {
           label: grp.label || (pKey === 'claude' ? 'Claude & GPT' : 'Gemini Models'),
           points: []
         };
       }
-      const pts = store.pools[pKey].points;
+      const pts = accObj.pools[pKey].points;
       const last = pts.length > 0 ? pts[pts.length - 1] : null;
       const dt = last ? now - (Number(last[0]) || 0) : Infinity;
       const diff5 = last && last[1] !== null ? Math.abs(rem5 - last[1]) : 1;
@@ -508,6 +636,7 @@ class QuotaStatsServer {
           const idx = pts.findIndex((p) => p[0] >= cutoff);
           if (idx > 0) pts.splice(0, idx);
         }
+        accObj.updatedAtMs = now;
         changed = true;
       }
     }
@@ -531,7 +660,16 @@ class QuotaStatsServer {
         const summary = parseUserQuotaSummary(res);
         if (summary && summary.groups.length > 0) {
           this.cachedQuota = { ...summary, fetchedAtMs: Date.now() };
-          this.recordQuotaHistorySnapshot(summary);
+          const nextSig = this.computeQuotaGroupSignature(summary);
+          const sigChanged = Boolean(nextSig && nextSig !== this.lastQuotaSig);
+          const planAgeMs = Date.now() - (this.cachedPlanInfo.lastOkMs || 0);
+          if (forceRemote || sigChanged || !this.cachedPlanInfo.email || planAgeMs > 10000) {
+            await this.refreshUserPlanInfo(0);
+          }
+          const freshPlanAgeMs = Date.now() - (this.cachedPlanInfo.lastOkMs || 0);
+          const planFresh = Boolean(this.cachedPlanInfo.email && freshPlanAgeMs <= 15000);
+          if (planFresh) this.lastQuotaSig = nextSig;
+          this.recordQuotaHistorySnapshot(summary, planFresh ? this.cachedPlanInfo : null);
         }
       } catch {} finally {
         this.quotaFetchedAtMs = Date.now();
@@ -813,24 +951,64 @@ class QuotaStatsServer {
 
   async handleQuotaHistoryRequest(query = {}) {
     const store = this.ensureQuotaHistoryLoaded();
+    const accountsMap = (store.accounts && typeof store.accounts === 'object') ? store.accounts : {};
+    const activeEmail = String((this.cachedPlanInfo && this.cachedPlanInfo.email) || '').trim().toLowerCase();
+    const accountKeysSet = new Set(Object.keys(accountsMap));
+    if (activeEmail) accountKeysSet.add(activeEmail);
+    const accountsList = [...accountKeysSet]
+      .filter(Boolean)
+      .map((k) => {
+        const a = accountsMap[k];
+        return {
+          email: k,
+          userName: (a && a.userName) || (k === activeEmail && this.cachedPlanInfo ? this.cachedPlanInfo.userName || '' : ''),
+          planName: (a && a.planName) || (k === activeEmail && this.cachedPlanInfo ? this.cachedPlanInfo.planName || '' : ''),
+          updatedAtMs: (a && Number(a.updatedAtMs)) || (k === activeEmail ? Date.now() : 0),
+          isActive: Boolean(activeEmail && k === activeEmail),
+          totalPoints: this.getQuotaHistoryTotalPoints(a)
+        };
+      })
+      .sort((a, b) => {
+        if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+        return b.updatedAtMs - a.updatedAtMs;
+      });
+
+    const requestedAccRaw = String(query.account || '').trim().toLowerCase();
+    let reqAccount = '';
+    if (requestedAccRaw && accountKeysSet.has(requestedAccRaw)) {
+      reqAccount = requestedAccRaw;
+    } else if (activeEmail && accountKeysSet.has(activeEmail)) {
+      reqAccount = activeEmail;
+    } else if (accountsList.length > 0) {
+      reqAccount = accountsList[0].email;
+    } else {
+      reqAccount = 'default';
+    }
+    const isActiveAccount = activeEmail ? (reqAccount === activeEmail) : (accountsList.length <= 1);
+    const activeAccObj = accountsMap[reqAccount] || { email: reqAccount, pools: {} };
+    const poolsMap = (activeAccObj.pools && typeof activeAccObj.pools === 'object') ? activeAccObj.pools : {};
+
     const rawRange = String(query.range || '7d');
     const normRange = { today: '24h', week: '7d', month: '30d' }[rawRange] || rawRange;
     const range = new Set(['cycle', '24h', '7d', '14d', '30d', 'all', 'custom']).has(normRange) ? normRange : '7d';
-    const poolKeys = Object.keys(store.pools || {});
+    const poolKeys = Object.keys(poolsMap);
     const reqPool = this.normalizePoolKey(query.pool || (poolKeys.includes('gemini') ? 'gemini' : (poolKeys[0] || 'gemini')));
-    const poolObj = (store.pools && store.pools[reqPool]) || { label: reqPool === 'claude' ? 'Claude & GPT' : 'Gemini Models', points: [] };
+    const poolObj = poolsMap[reqPool] || { label: reqPool === 'claude' ? 'Claude & GPT' : 'Gemini Models', points: [] };
     const allPts = this.cleanQuotaSeriesGlitches(Array.isArray(poolObj.points) ? poolObj.points : []);
 
     const now = Date.now();
     const localResets = this.detectQuotaResetEvents(allPts);
     const officialEvents = reqPool === 'gemini' ? await this.fetchResetGeminiResets(false) : [];
 
-    const activeGrp = this.cachedQuota && Array.isArray(this.cachedQuota.groups)
+    const activeGrp = isActiveAccount && this.cachedQuota && Array.isArray(this.cachedQuota.groups)
       ? this.cachedQuota.groups.find((g) => this.normalizePoolKey(g.key || g.label) === reqPool)
       : null;
     const b5 = activeGrp && Array.isArray(activeGrp.buckets) ? activeGrp.buckets.find((b) => b.windowKind === '5h') : null;
     const bW = activeGrp && Array.isArray(activeGrp.buckets) ? activeGrp.buckets.find((b) => b.windowKind === 'weekly') : null;
-    const curResetWeekMs = bW && typeof bW.resetMs === 'number' ? bW.resetMs : 0;
+    const lastPt = allPts.length > 0 ? allPts[allPts.length - 1] : null;
+    const curResetWeekMs = bW && typeof bW.resetMs === 'number'
+      ? bW.resetMs
+      : (lastPt ? (Number(lastPt[4]) || 0) : 0);
 
     let windowStartMs = now - 7 * 24 * 3600 * 1000;
     let windowEndMs = now;
@@ -858,6 +1036,7 @@ class QuotaStatsServer {
     for (const lr of localResets) {
       let matched = null;
       for (let oi = 0; oi < officialEvents.length; oi++) {
+        if (matchedOfficialIdx.has(oi)) continue;
         const oe = officialEvents[oi];
         if (lr.ts >= oe.ts - 6 * 3600 * 1000 && lr.ts <= oe.ts + 36 * 3600 * 1000) {
           matched = oe;
@@ -964,15 +1143,18 @@ class QuotaStatsServer {
       sampled = [...keep].sort((a, b) => a - b).map((i) => seriesRaw[i]);
     }
 
-    const lastPt = allPts.length > 0 ? allPts[allPts.length - 1] : null;
     return {
       ok: true,
+      account: reqAccount,
+      activeAccount: activeEmail,
+      isActiveAccount,
+      accounts: accountsList,
       pool: reqPool,
       poolLabel: poolObj.label || reqPool,
       pools: (poolKeys.length > 0 ? poolKeys : ['gemini']).map((k) => ({
         key: k,
-        label: (store.pools[k] && store.pools[k].label) || k,
-        count: (store.pools[k] && Array.isArray(store.pools[k].points)) ? store.pools[k].points.length : 0
+        label: (poolsMap[k] && poolsMap[k].label) || k,
+        count: (poolsMap[k] && Array.isArray(poolsMap[k].points)) ? poolsMap[k].points.length : 0
       })),
       range,
       windowStartMs,
@@ -982,8 +1164,8 @@ class QuotaStatsServer {
       current: {
         rem5h: b5 && typeof b5.remainingPct === 'number' ? b5.remainingPct : (lastPt ? lastPt[1] : null),
         remWeek: bW && typeof bW.remainingPct === 'number' ? bW.remainingPct : (lastPt ? lastPt[2] : null),
-        reset5hMs: b5 && typeof b5.resetMs === 'number' ? b5.resetMs : 0,
-        resetWeekMs: bW && typeof bW.resetMs === 'number' ? bW.resetMs : 0
+        reset5hMs: b5 && typeof b5.resetMs === 'number' ? b5.resetMs : (lastPt ? (Number(lastPt[3]) || 0) : 0),
+        resetWeekMs: bW && typeof bW.resetMs === 'number' ? bW.resetMs : (lastPt ? (Number(lastPt[4]) || 0) : 0)
       },
       summary: {
         weekDropTotal: Math.round(weekDropTotal * 10) / 10,
